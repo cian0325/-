@@ -131,7 +131,7 @@ header.top .studio{font-size:var(--fs-xs);color:var(--indigo);font-weight:700;le
 /* ---------- 篩選、分段、標籤 ---------- */
 .chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
-.chip{border:0;background:var(--card);box-shadow:var(--sh-1);border-radius:var(--r-full);padding:6px 14px;font-size:var(--fs-sm);white-space:nowrap;color:var(--ink)}
+.chip{flex-shrink:0;border:0;background:var(--card);box-shadow:var(--sh-1);border-radius:var(--r-full);padding:6px 14px;font-size:var(--fs-sm);white-space:nowrap;color:var(--ink)}
 .chip.on{background:var(--ink);color:var(--paper);box-shadow:none}
 .seg{display:inline-flex;background:var(--soft);border-radius:var(--r-md);padding:3px}
 .seg button{border:0;background:none;padding:6px 14px;border-radius:var(--r-sm);font-size:var(--fs-sm);color:var(--ink-2)}
@@ -180,7 +180,7 @@ label.f input,label.f select,label.f textarea,.inp{border:1px solid transparent;
 .datebar .dlabel input{position:absolute;inset:0;opacity:0;width:100%;height:100%}
 .today-tag{font-size:11px;background:var(--seal);color:#fff;border-radius:4px;padding:0 5px;font-weight:700;font-family:var(--f-body)}
 .tally{display:grid;grid-template-columns:repeat(4,1fr);padding:12px 4px}
-.tally.t3{grid-template-columns:repeat(3,1fr)}
+.tally.t3{grid-template-columns:repeat(3,1fr)}.li.dim{opacity:.55}
 .tally div{text-align:center}
 .tally b{display:block;font-variant-numeric:tabular-nums;font-size:var(--fs-xl);line-height:1.3}
 .tally span{font-size:var(--fs-xs);color:var(--ink-2)}
@@ -189,7 +189,7 @@ label.f input,label.f select,label.f textarea,.inp{border:1px solid transparent;
 .roll-row:first-child{border-top:0}
 .roll-row.is-present{background:color-mix(in srgb,var(--indigo) 5%,transparent)}
 .roll-row.is-absent{background:color-mix(in srgb,var(--amber) 7%,transparent)}
-.who{min-width:0}
+.who{min-width:0}.tap{cursor:pointer;-webkit-tap-highlight-color:transparent}.who.tap:active .nm{color:var(--indigo)}
 .who .nm{font-weight:700;font-size:var(--fs-md);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .who .sub{font-size:var(--fs-xs);color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .marks{display:flex;gap:8px}
@@ -544,7 +544,12 @@ function render(){if(!WORKS_ON&&UI.tab==='works')UI.tab='roll';
   const bd=$('#mk-badge');if(bd){bd.textContent=n;bd.hidden=!n}
   const v={roll:vRoll,makeup:vMakeup,students:vStudents,works:vWorks,pay:vPay,stats:vStats,settings:vSettings}[UI.tab];
   const fx=fix38List().length;
+  // 重畫時保留橫向捲動位置（例如點名頁的時段列），不然每點一次就跳回最左邊
+  const keep=[...document.querySelectorAll('#main .chips')].map(e=>e.scrollLeft);
   $('#main').innerHTML=(fx?`<div class="banner" style="background:color-mix(in srgb,var(--seal) 12%,transparent);color:var(--seal)"><span>有 ${fx} 位學生的 38 期繳費紀錄需要補回</span><button style="color:var(--seal)" onclick="App.fix38()">查看</button></div>`:'')+(S.sample?`<div class="banner"><span>目前顯示的是範例資料</span><button onclick="App.askClearSample()">清除範例</button></div>`:'')+(UI.tab==='pay'||UI.tab==='stats'?`<div style="margin-bottom:12px">${moneySeg()}</div>`:'')+v();
+  document.querySelectorAll('#main .chips').forEach((e,i)=>{if(keep[i]!=null)e.scrollLeft=keep[i];
+    const on=e.querySelector('.chip.on');if(!on)return;const L=on.offsetLeft-e.offsetLeft,R=L+on.offsetWidth;
+    if(L<e.scrollLeft)e.scrollLeft=L-16;else if(R>e.scrollLeft+e.clientWidth)e.scrollLeft=R-e.clientWidth+16});
 }
 document.querySelectorAll('#tabs button,#set-btn').forEach(b=>b.onclick=()=>{
   // 帳務：在繳費／統計之間切換時，按底部按鈕留在目前那一頁
@@ -601,7 +606,7 @@ function vRoll(){
   const n={present:0,absent:0,none:0};
   const rows=ros.map(o=>{const st=dr[o.id];n[st||'none']++;const b=bal(o.s.id);
     const ab=o.m&&o.m.absId&&S.records.find(x=>x.id===o.m.absId);
-    return `<div class="roll-row ${st?'is-'+st:''}">${av(o.s)}<div class="who"><div class="nm">${esc(o.s.name)} ${lvTag(o.s)}${o.tag?` <span class="pill ${o.tag==='補課'?'mkp':'plan'}">${o.tag}</span>`:''}</div>
+    return `<div class="roll-row ${st?'is-'+st:''}"><span class="tap" onclick="App.stuTerm('${o.s.id}')">${av(o.s)}</span><div class="who tap" role="button" tabindex="0" aria-label="看${esc(o.s.name)}這期的出缺席" onclick="App.stuTerm('${o.s.id}')"><div class="nm">${esc(o.s.name)} ${lvTag(o.s)}${o.tag?` <span class="pill ${o.tag==='補課'?'mkp':'plan'}">${o.tag}</span>`:''}</div>
     <div class="sub">剩 <b class="num ${balCls(b)}">${b}</b> 堂${o.s.plan==='points'?' · 點數制':''}${ab?' · 補 '+md(ab.date):''}</div></div>
     <div class="marks"><button class="mk2 yes ${st==='present'?'on':''} ${UI.pop===o.id+'present'&&st==='present'?'pop':''}" ${locked?'disabled':''} onclick="App.mark('${o.id}','present')">到</button>
     <button class="mk2 no ${st==='absent'?'on':''} ${UI.pop===o.id+'absent'&&st==='absent'?'pop':''}" ${locked?'disabled':''} onclick="App.mark('${o.id}','absent')">沒來</button></div></div>`}).join('');
@@ -620,6 +625,39 @@ function vRoll(){
     <button class="btn primary" onclick="App.confirmRoll()">${conf?'確認修改':'確認點名'}${dirty?' ●':''}</button></div>`:''}
   ${locked?'':`<div class="grid2"><button class="btn" onclick="App.walkIn()">＋ 臨時補課／加課</button><button class="btn" onclick="App.closeForm('${D}','${K}')">這堂停課</button></div>`}
   <p class="muted">按「到」或「沒來」後，記得按「確認點名」才會存檔、扣堂數。沒來的會進「調課」等你安排補課。</p></div>`;
+}
+// 點名頁點學生名字：這一期的出缺席
+function stuTerm(sid){
+  const s=stu(sid);if(!s)return;const td=today();
+  const T=termAt(UI.date)||termAt(td)||termsSorted().filter(t=>t.start<=td).pop();
+  if(!T){openStu(sid);return}
+  const end=tEnd(T),wk=d=>Math.floor((parse(d)-parse(T.start))/864e5/7)+1;
+  const absInfo=r=>{const m=S.makeups.find(m=>m.absId===r.id&&mkStatus(m)!=='failed');
+    if(!m)return '<span style="color:var(--seal)">待補</span>';const st=mkStatus(m);
+    if(st==='credited')return '折抵學費';if(st==='done')return (m.date<r.date?'已提前上 ':'已補 ')+mdwk(m.date);
+    return '已排補課 '+mdwk(m.date)};
+  const rows=[];let n={total:0,present:0,absent:0,miss:0,closed:0};
+  for(let d=T.start;d<=end;d=addDays(d,1)){const k=slotOn(s,d),sl=k&&slot(k);if(!sl||sl.wd!==wd(d))continue;
+    const r=rec(sid,d,k),cl=isClosed(d,k);let b,t;
+    if(cl){n.closed++;const c=closureOf(d,k);b='<span class="st st-none">停</span>';t='停課'+(c&&c.reason?' · '+esc(c.reason):'')}
+    else{n.total++;
+      if(r&&r.status==='present'){n.present++;b='<span class="st st-present">到</span>';t='到'}
+      else if(r){n.absent++;b='<span class="st st-leave">缺</span>';t='沒來 · '+absInfo(r)}
+      else if(d<td){n.miss++;b='<span class="st st-miss">?</span>';t='<span style="color:var(--seal)">沒有點名</span>'}
+      else{b='<span class="st st-none">·</span>';t=d===td?'今天':'還沒上'}}
+    rows.push(`<div class="li${cl||(!r&&d>=td)?' dim':''}">${b}<div class="main"><div class="t num" style="font-weight:500">${md(d)}（${WD[wd(d)]}） <span class="muted">${sl.start}</span></div><div class="s">第 ${wk(d)} 週 · ${t}</div></div>${!r&&!cl&&d<td?`<button class="btn sm primary" onclick="App.close();App.gotoRoll('${d}','${k}')">去點名</button>`:''}</div>`)}
+  const ex=S.records.filter(r=>r.sid===sid&&r.date>=T.start&&r.date<=end&&!isRegular(s,r)).sort((a,b)=>a.date.localeCompare(b.date));
+  const exRows=ex.map(r=>{const m=r.mk&&S.makeups.find(x=>x.id===r.mk),ab=m&&m.absId&&S.records.find(x=>x.id===m.absId);
+    const what=ab?(ab.date>r.date?'提前上 '+md(ab.date)+' 的課':'補 '+md(ab.date)+' 的課'):'加課';
+    return `<div class="li"><span class="st ${r.status==='present'?'st-present':'st-leave'}">${r.status==='present'?'到':'缺'}</span><div class="main"><div class="t num" style="font-weight:500">${md(r.date)}（${WD[wd(r.date)]}） <span class="muted">${(slot(r.key)||{}).start||''}</span></div><div class="s">${what}${r.status==='present'?'':' · 沒來'}</div></div></div>`}).join('');
+  const b=bal(sid);
+  sheet(`<div class="row"><h2 style="margin:0">${esc(s.name)}</h2>${lvTag(s)}</div>
+  <p class="muted" style="margin:4px 0 0">${esc(T.name)} · ${md(T.start)}–${md(end)}</p>
+  <div class="card tally" style="margin-top:12px"><div><b>${n.total}</b><span>應上</span></div><div><b style="color:var(--indigo)">${n.present}</b><span>到</span></div><div><b style="color:var(--amber)">${n.absent}</b><span>沒來</span></div><div><b class="${balCls(b)}">${b}</b><span>剩餘</span></div></div>
+  ${n.miss?`<div class="hint" style="margin-top:8px">有 <b>${n.miss}</b> 堂沒有點名，沒點名不會扣堂數。</div>`:''}
+  <div class="card" style="margin-top:12px">${rows.join('')||'<div class="empty">這期沒有固定課</div>'}</div>
+  ${exRows?`<h3 class="sec-title" style="margin-top:16px">補課／加課</h3><div class="card" style="margin-top:8px">${exRows}</div>`:''}
+  <div class="grid2" style="margin-top:16px"><button class="btn" onclick="App.openStu('${sid}')">完整資料</button><button class="btn primary" onclick="App.close()">關閉</button></div>`);
 }
 function walkIn(){
   const here=new Set(rosterOf(UI.date,UI.key).map(o=>o.s.id));
@@ -1147,8 +1185,9 @@ function termEndInfo(sel){
   const rows=[];
   for(const s of S.students.filter(x=>x.active)){
     const abs=pendBefore(s.id,N);if(!abs.length)continue;
-    const r=renewal(s,N),lv=level(s.level);
-    rows.push({s,abs,n:abs.length,credit:abs.length*N.price,r,lv});
+    const lv=level(s.level);let rn=null;
+    // 續期試算比較花時間，要用到時才算（點名頁只需要人數）
+    rows.push({s,abs,n:abs.length,credit:abs.length*N.price,get r(){return rn||(rn=renewal(s,N))},lv});
   }
   rows.sort((a,b)=>b.n-a.n||a.s.name.localeCompare(b.s.name,'zh-Hant'));
   const days=Math.round((parse(tEnd(T))-parse(today()))/864e5);
@@ -2124,7 +2163,7 @@ const worksActions={
 const App=window.App={
   ...cloudActions,
   ...worksActions,
-  close:closeSheet,walkIn,stuForm,slotForm,openStu,payForm,pfKind,pfFill,pfPts,pfAmt,termForm,tfPreview,slotEdit,mkForm,mkSlots,
+  close:closeSheet,walkIn,stuTerm,stuForm,slotForm,openStu,payForm,pfKind,pfFill,pfPts,pfAmt,termForm,tfPreview,slotEdit,mkForm,mkSlots,
   mkStu(sid){mkStuSheet(sid)},
   go(t){UI.tab=t;if(t==='pay'||t==='stats')UI.money=t;render();window.scrollTo(0,0)},
   closeForm,clScope,lookup,lkSearch,report,_tick:()=>tick(880,.1),
