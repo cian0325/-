@@ -180,7 +180,7 @@ label.f input,label.f select,label.f textarea,.inp{border:1px solid transparent;
 .datebar .dlabel input{position:absolute;inset:0;opacity:0;width:100%;height:100%}
 .today-tag{font-size:11px;background:var(--seal);color:#fff;border-radius:4px;padding:0 5px;font-weight:700;font-family:var(--f-body)}
 .tally{display:grid;grid-template-columns:repeat(4,1fr);padding:12px 4px}
-.tally.t3{grid-template-columns:repeat(3,1fr)}.li.dim{opacity:.55}
+.tally.t3{grid-template-columns:repeat(3,1fr)}.li.dim{opacity:.55}button,[onclick],[role=button]{touch-action:manipulation}
 .tally div{text-align:center}
 .tally b{display:block;font-variant-numeric:tabular-nums;font-size:var(--fs-xl);line-height:1.3}
 .tally span{font-size:var(--fs-xs);color:var(--ink-2)}
@@ -264,7 +264,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:var(--fs-sm)}
 .bar.cur i{background:var(--seal)}
 .bar em{font-style:normal;font-size:11px;color:var(--ink-2);font-variant-numeric:tabular-nums}
 .bar span{font-size:var(--fs-xs);color:var(--ink-2)}
-.wk-nav{display:flex;align-items:center;gap:8px;font-size:var(--fs-sm);color:var(--ink-2)}
+.wk-nav{display:flex;align-items:center;gap:8px;font-size:var(--fs-sm);color:var(--ink-2)}.wk-nav .btn{min-width:40px;min-height:40px;font-size:var(--fs-lg);padding:4px 8px}
 .wk-chart{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;padding:16px 10px 10px;height:170px}
 .wk-day{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;height:100%}
 .wk-day em{font-style:normal;font-size:var(--fs-sm);font-weight:600;height:18px;font-variant-numeric:tabular-nums}
@@ -395,9 +395,11 @@ const pad=n=>String(n).padStart(2,'0');
 const fmt=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const parse=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
 const today=()=>fmt(new Date());
-const addDays=(s,n)=>{const d=parse(s);d.setDate(d.getDate()+n);return fmt(d)};
+// 日期運算很常用，結果記起來（日期字串種類不多）
+const AD=new Map(),WDC=new Map();
+const addDays=(s,n)=>{const k=s+'|'+n;let v=AD.get(k);if(v===undefined){const d=parse(s);d.setDate(d.getDate()+n);v=fmt(d);if(AD.size>20000)AD.clear();AD.set(k,v)}return v};
 const WD='日一二三四五六';
-const wd=s=>parse(s).getDay();
+const wd=s=>{let v=WDC.get(s);if(v===undefined){v=parse(s).getDay();if(WDC.size>20000)WDC.clear();WDC.set(s,v)}return v};
 const md=s=>{const d=parse(s);return (d.getMonth()+1)+'/'+d.getDate()};
 const mdw=s=>{const d=parse(s);return (d.getMonth()+1)+'月'+d.getDate()+'日'};
 const mdwk=s=>md(s)+'（'+WD[wd(s)]+'）';
@@ -407,12 +409,18 @@ const termEnd=(start,weeks)=>addDays(start,weeks*7-1);
 /* ---------- storage ---------- */
 const KEY='rollbook.v3';
 function load(){try{const t=localStorage.getItem(KEY);return t?JSON.parse(t):null}catch(e){return null}}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(typeof CLOUD!=='undefined'&&CLOUD.user)cloudSchedule()}
+function save(){RM.clear();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(typeof CLOUD!=='undefined'&&CLOUD.user)cloudSchedule()}
 let S;
 
 /* ---------- 時段 ---------- */
 const slot=id=>S.slots.find(x=>x.id===id);
-const stu=id=>S.students.find(s=>s.id===id);
+// 查詢用索引：資料筆數或陣列換掉時自動重建；命中時再核對一次欄位，對不上就退回逐筆找
+const IDX={};
+const RM=new Map();// 同一次畫面重畫裡重複用到的統計，只算一次
+const rmemo=(k,f)=>{if(!RM.has(k))RM.set(k,f());return RM.get(k)};
+
+function idxOf(name,arr,keyf){const c=IDX[name];if(c&&c.arr===arr&&c.n===arr.length)return c.m;const m=new Map();for(const x of arr){const k=keyf(x);if(!m.has(k))m.set(k,x)}IDX[name]={arr,n:arr.length,m};return m}
+const stu=id=>{const x=idxOf('stu',S.students,s=>s.id).get(id);return x&&x.id===id?x:S.students.find(s=>s.id===id)};
 const slotText=sl=>sl?`週${WD[sl.wd]} ${sl.start}`:'未排時段';
 const slotFull=sl=>{if(!sl)return '未排時段';const l=(S.levels||[]).find(x=>x.id===sl.level);return `週${WD[sl.wd]} ${sl.start}–${sl.end}${l?' '+l.name:''}${sl.name?' '+sl.name:''}`};
 const isClosed=(d,sid)=>(S.closures||[]).some(c=>c.date===d&&(!c.slotId||c.slotId===sid));
@@ -427,7 +435,7 @@ function sessions(s,from,to){
   return out;
 }
 const regularOn=(date,key)=>isClosed(date,key)?[]:S.students.filter(s=>s.active&&slotOn(s,date)===key&&(slot(key)||{}).wd===wd(date));
-const rec=(sid,date,key)=>S.records.find(r=>r.sid===sid&&r.date===date&&r.key===key);
+const rec=(sid,date,key)=>{const x=idxOf('rec',S.records,r=>r.sid+'|'+r.date+'|'+r.key).get(sid+'|'+date+'|'+key);return x&&x.sid===sid&&x.date===date&&x.key===key?x:x?S.records.find(r=>r.sid===sid&&r.date===date&&r.key===key):undefined};
 const isRegular=(s,r)=>!r.mk&&slotOn(s,r.date)===r.key&&(slot(r.key)||{}).wd===wd(r.date);
 
 /* ---------- 班級類別 ---------- */
@@ -462,7 +470,8 @@ const termById=id=>S.terms.find(t=>t.id===id);
 function nextTerm(t){const ts=termsSorted();const i=ts.findIndex(x=>x.id===t.id);return i>=0?ts[i+1]:null}
 // 下一期的堂數用學生目前的時段計算
 function termLessons(s,t){const sl=slot(curSlot(s));if(!sl)return 0;let n=0;for(let d=t.start;d<=tEnd(t);d=addDays(d,1))if(wd(d)===sl.wd&&!isClosed(d,sl.id))n++;return n}
-function termStats(sid,t){
+function termStats(sid,t){return rmemo('ts|'+sid+'|'+t.id+'|'+t.start+'|'+t.weeks,()=>termStats0(sid,t))}
+function termStats0(sid,t){
   const s=stu(sid),end=tEnd(t),td=today();
   const sch=sessions(s,t.start,end);
   const c={total:sch.length,present:0,absent:0,makeup:0,extra:0,absentDates:[],makeupDates:[]};
@@ -536,7 +545,7 @@ if(!WORKS_ON){const b=document.querySelector('#tabs button[data-tab="works"]');i
 const TITLES={roll:'點名',makeup:'調課',students:'學生',works:'作品',pay:'帳務',stats:'帳務',settings:'設定'};
 // 「帳務」分頁裡切換繳費／統計
 const moneySeg=()=>`<div class="seg wide" role="tablist"><button role="tab" class="${UI.tab==='pay'?'on':''}" onclick="App.go('pay')">繳費</button><button role="tab" class="${UI.tab==='stats'?'on':''}" onclick="App.go('stats')">統計</button></div>`;
-function render(){if(!WORKS_ON&&UI.tab==='works')UI.tab='roll';
+function render(){RM.clear();if(!WORKS_ON&&UI.tab==='works')UI.tab='roll';
   $('#title').textContent=TITLES[UI.tab];$('#studio').textContent=(S.settings.studio?S.settings.studio+' · ':'')+md(today())+' 週'+WD[wd(today())];
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===UI.tab||b.dataset.also===UI.tab));
   const sb=$('#set-btn');if(sb)sb.classList.toggle('on',UI.tab==='settings');
@@ -555,7 +564,7 @@ document.querySelectorAll('#tabs button,#set-btn').forEach(b=>b.onclick=()=>{
   // 帳務：在繳費／統計之間切換時，按底部按鈕留在目前那一頁
   const t=b.dataset.tab;UI.tab=(b.dataset.also&&(UI.tab===t||UI.tab===b.dataset.also))?UI.tab:(t==='pay'&&UI.money)?UI.money:t;render();window.scrollTo(0,0)});
 let tt;function toast(m){if(/^已/.test(m))haptic('success');const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,1800)}
-function sheet(html){$('#sheet-body').innerHTML=html;$('#sheet').hidden=false;$('.sheet-panel').scrollTop=0}
+function sheet(html){RM.clear();$('#sheet-body').innerHTML=html;$('#sheet').hidden=false;$('.sheet-panel').scrollTop=0}
 function closeSheet(){$('#sheet').hidden=true}
 $('#sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
 function confirmSheet(msg,ok,fn,danger=true){App._c=fn;
@@ -660,12 +669,29 @@ function stuTerm(sid){
   <div class="grid2" style="margin-top:16px"><button class="btn" onclick="App.openStu('${sid}')">完整資料</button><button class="btn primary" onclick="App.close()">關閉</button></div>`);
 }
 function walkIn(){
-  const here=new Set(rosterOf(UI.date,UI.key).map(o=>o.s.id));
-  const list=S.students.filter(s=>s.active&&!here.has(s.id));
-  list.sort((a,b)=>pendingAbs(b.id).length-pendingAbs(a.id).length);
-  sheet(`<h2>臨時補課 · ${esc(slotText(slot(UI.key)))}</h2><p class="muted">選擇今天來上課的學生。有待補的課會自動補最早的一堂，沒有就算加課。</p>
-  <div class="card">${list.map(s=>{const p=pendingAbs(s.id).length;return `<button class="li" onclick="App.walkInDo('${s.id}')"><div class="main"><div class="t">${esc(s.name)} ${lvTag(s)}</div><div class="s">${esc(slotText(slot(curSlot(s))))}${p?` · <span style="color:var(--amber)">待補 ${p} 堂</span>`:''}</div></div><div class="r">剩 <b class="${balCls(bal(s.id))}">${bal(s.id)}</b> 堂</div></button>`}).join('')||'<div class="empty">沒有其他學生</div>'}</div>`);
+  const here=new Set(rosterOf(UI.date,UI.key).map(o=>o.s.id)),sl=slot(UI.key)||{};
+  const list=S.students.filter(s=>s.active&&!here.has(s.id)).map(s=>{const k=curSlot(s),x=k&&slot(k);return {s,p:pendingAbs(s.id).length,x,ord:x?((x.wd+6)%7)*1e4+ +x.start.replace(':',''):9e5}});
+  // 依類別分組：這個時段的類別排第一，其他照設定裡的順序；組內待補多的在前，再依上課星期時間
+  const lvs=[...S.levels.filter(l=>l.id===sl.level),...S.levels.filter(l=>l.id!==sl.level),{id:'',name:'未分類',tone:-1}];
+  const grp=lvs.map(l=>({l,items:list.filter(o=>l.id?o.s.level===l.id:!level(o.s.level)).sort((a,b)=>(b.p-a.p)||(a.ord-b.ord)||a.s.name.localeCompare(b.s.name,'zh-Hant'))})).filter(g=>g.items.length);
+  const np=list.filter(o=>o.p).length,same=list.filter(o=>o.s.level===sl.level).length;
+  const mode=np?'pend':same?'same':'all';
+  sheet(`<h2>臨時補課 · ${esc(slotText(sl))}</h2><p class="muted">選擇今天來上課的學生。有待補的課會自動補最早的一堂，沒有就算加課。</p>
+  <input class="inp" id="wi-q" type="search" placeholder="搜尋姓名" autocomplete="off" oninput="if(!App._ime)App.wiFilter()" style="margin-top:8px">
+  <div class="seg wide" id="wi-seg" style="margin-top:8px">
+    <button data-m="pend" class="${mode==='pend'?'on':''}" onclick="App.wiFilter('pend')">有待補 ${np}</button>
+    <button data-m="same" class="${mode==='same'?'on':''}" onclick="App.wiFilter('same')">${esc((level(sl.level)||{name:'同類別'}).name)} ${same}</button>
+    <button data-m="all" class="${mode==='all'?'on':''}" onclick="App.wiFilter('all')">全部 ${list.length}</button></div>
+  <div id="wi-list">${grp.map(g=>`<div class="wi-g" data-lv="${g.l.id}"><h3 class="sec-title" style="margin:16px 0 8px">${g.l.id?`<span class="lv lv${g.l.tone%6}">${esc(g.l.name)}</span>`:'未分類'} <span class="muted num wi-n"></span></h3><div class="card">${g.items.map(({s,p,x})=>`<button class="li wi-i" data-lv="${s.level||''}" data-p="${p}" data-n="${esc(s.name)}" onclick="App.walkInDo('${s.id}')">${av(s)}<div class="main"><div class="t">${esc(s.name)}</div><div class="s">${x?esc(slotText(x)):'沒有固定時段'}${p?` · <span style="color:var(--amber)">待補 ${p} 堂</span>`:''}</div></div><div class="r">剩 <b class="${balCls(bal(s.id))}">${bal(s.id)}</b> 堂</div></button>`).join('')}</div></div>`).join('')}</div>
+  <div class="card empty" id="wi-empty" hidden>找不到符合的學生</div>`);
+  UI.wiMode=mode;UI.wiLv=sl.level||'';wiApply();
 }
+// 只切換顯示、不重畫面板：注音組字不會被打斷，捲動位置也不會跳
+function wiApply(){const q=(($('#wi-q')||{}).value||'').trim(),m=q?'all':UI.wiMode;let any=0;
+  document.querySelectorAll('#wi-seg button').forEach(b=>b.classList.toggle('on',b.dataset.m===UI.wiMode));
+  document.querySelectorAll('#wi-list .wi-g').forEach(g=>{let n=0;g.querySelectorAll('.wi-i').forEach(e=>{const ok=(!q||e.dataset.n.includes(q))&&(m==='all'||(m==='pend'&&+e.dataset.p>0)||(m==='same'&&e.dataset.lv===UI.wiLv));e.hidden=!ok;if(ok)n++});
+    g.hidden=!n;g.querySelector('.wi-n').textContent=n+' 人';any+=n});
+  const em=$('#wi-empty');if(em)em.hidden=!!any}
 
 /* ---------- 調課 ---------- */
 function vMakeup(){
@@ -983,12 +1009,14 @@ function weekAbsentText(){
 }
 /* ---------- 每月到課 ---------- */
 const ymOf=d=>d.slice(0,7);
-function monthStats(ym){
+function monthStats(ym){return rmemo('ms|'+ym,()=>monthStats0(ym))}
+function monthStats0(ym){
   const t=today(),[y,m]=ym.split('-').map(Number),last=new Date(y,m,0).getDate();
   let P=0,A=0,MK=0,E=0,U=0;const lv={},st={};
   const add=(s,k)=>{const o=st[s.id]=st[s.id]||{s,p:0,a:0,mk:0,u:0};o[k]++;const n=(level(s.level)||{}).name||'未分類';const l=lv[n]=lv[n]||{p:0,a:0,mk:0};if(k!=='u')l[k]++};
+  const byDay={};for(const r of S.records)if(r.date.startsWith(ym))(byDay[r.date]=byDay[r.date]||[]).push(r);
   for(let i=1;i<=last;i++){const d=`${ym}-${pad(i)}`;if(d>t)break;
-    for(const r of S.records){if(r.date!==d)continue;const s=stu(r.sid);if(!s)continue;
+    for(const r of byDay[d]||[]){const s=stu(r.sid);if(!s)continue;
       if(r.status==='present'){P++;add(s,'p');if(r.mk||!isRegular(s,r)){MK++;add(s,'mk')}}else{A++;add(s,'a')}}
     if(d<t)for(const sl of daySlots(d)){if(isClosed(d,sl.id))continue;for(const s of regularOn(d,sl.id)){E++;if(!rec(s.id,d,sl.id)){U++;add(s,'u')}}}
   }
@@ -1055,7 +1083,7 @@ function vStats(){
   <tr><td>合計</td><td>${rows.length}</td><td>${pr}</td><td>${ab}</td><td>${pr+ab?Math.round(pr/(pr+ab)*100)+'%':'–'}</td></tr></tbody></table></div>
   <h3 class="sec-title">出缺席</h3>
   <div class="card tbl-wrap"><table class="tbl"><thead><tr><th>學生</th><th>應上</th><th>到</th><th>沒來</th><th>已補</th><th>剩餘</th></tr></thead><tbody>
-  ${rows.map(({s,c,b})=>`<tr><td>${esc(s.name)} ${lvTag(s)}</td><td>${c.total}</td><td>${c.present}</td><td>${c.absent?`<button class="btn sm" style="padding:2px 8px;color:var(--amber)" onclick="App.toggle('${s.id}')">${c.absent} ▾</button>`:'0'}</td><td>${c.makeup}</td><td class="${balCls(b)}">${b}</td></tr>
+  ${rows.map(({s,c,b})=>`<tr><td>${esc(s.name)} ${lvTag(s)}</td><td>${c.total}</td><td>${c.present}</td><td>${c.absent?`<button class="btn sm" style="min-height:32px;padding:4px 12px;color:var(--amber)" onclick="App.toggle('${s.id}')">${c.absent} ▾</button>`:'0'}</td><td>${c.makeup}</td><td class="${balCls(b)}">${b}</td></tr>
   ${UI.open[s.id]&&c.absent?`<tr><td colspan="6" style="padding:0;border-bottom:1px solid var(--line)"><div class="leave-dates">沒來：${c.absentDates.map(mdwk).join('、')}${c.makeupDates.length?`<br>補課：${c.makeupDates.map(mdwk).join('、')}`:''}</div></td></tr>`:''}`).join('')}
   </tbody></table></div>
   <p class="muted" style="margin:0">本期沒來 <b class="num">${ab}</b> 堂，已補 <b class="num">${mk}</b> 堂。沒補完的會留到下一期。</p>
@@ -1114,7 +1142,7 @@ function vSettings(){
   <div class="card" style="padding:14px"><div class="stack">
     <p class="muted" style="margin:0">資料只存在這支手機的瀏覽器裡。建議每月備份一次，換手機時用「還原」貼回去。學生名單檔（.json）也從這裡匯入，不會覆蓋原本的資料。</p>
     <div class="grid2"><button class="btn" onclick="App.exportData()">複製備份文字</button><button class="btn" onclick="App.downloadData()">下載備份檔</button></div>
-    <textarea class="inp" id="backup-box" rows="3" placeholder="貼上備份文字或學生名單後按「還原」" style="font-family:var(--f-num);font-size:12px"></textarea>
+    <textarea class="inp" id="backup-box" rows="3" placeholder="貼上備份文字或學生名單後按「還原」" style="font-family:var(--f-num);font-size:16px"></textarea>
     ${inFrame()?'':`<button class="btn block" onclick="App.seedOpen()">匯入網站上的加密名單</button>`}
     <div class="grid2"><button class="btn" onclick="App.askImport()">還原</button><label class="btn" style="text-align:center">選擇備份檔<input type="file" id="backup-file" accept=".json,application/json" hidden onchange="App.importFile(this)"></label></div>
   </div></div>
@@ -1682,7 +1710,7 @@ addEventListener('offline',()=>{if(CLOUD.user)setCloud('offline')});
    所以組字中先不搜尋，選完字（compositionend）再搜尋。 */
 document.addEventListener('compositionstart',()=>{App._ime=true},true);
 document.addEventListener('compositionend',e=>{App._ime=false;const t=e.target;
-  if(t&&t.id==='stu-q')setTimeout(()=>App.q(t.value),0);else if(t&&t.id==='wk-q')setTimeout(()=>App.wkQ(t.value),0)},true);
+  if(t&&t.id==='stu-q')setTimeout(()=>App.q(t.value),0);else if(t&&t.id==='wk-q')setTimeout(()=>App.wkQ(t.value),0);else if(t&&t.id==='wi-q')setTimeout(wiApply,0)},true);
 /* ---------- 跨日：App 開著過了午夜 ---------- */
 let DAY=today();
 function dayCheck(){
@@ -2163,7 +2191,7 @@ const worksActions={
 const App=window.App={
   ...cloudActions,
   ...worksActions,
-  close:closeSheet,walkIn,stuTerm,stuForm,slotForm,openStu,payForm,pfKind,pfFill,pfPts,pfAmt,termForm,tfPreview,slotEdit,mkForm,mkSlots,
+  close:closeSheet,walkIn,stuTerm,wiFilter(m){if(m)UI.wiMode=m;wiApply()},stuForm,slotForm,openStu,payForm,pfKind,pfFill,pfPts,pfAmt,termForm,tfPreview,slotEdit,mkForm,mkSlots,
   mkStu(sid){mkStuSheet(sid)},
   go(t){UI.tab=t;if(t==='pay'||t==='stats')UI.money=t;render();window.scrollTo(0,0)},
   closeForm,clScope,lookup,lkSearch,report,_tick:()=>tick(880,.1),
