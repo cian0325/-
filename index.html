@@ -647,14 +647,15 @@ function stuTerm(sid){
     return '已排補課 '+mdwk(m.date)};
   const rows=[];let n={total:0,present:0,absent:0,miss:0,closed:0};
   for(let d=T.start;d<=end;d=addDays(d,1)){const k=slotOn(s,d),sl=k&&slot(k);if(!sl||sl.wd!==wd(d))continue;
-    const r=rec(sid,d,k),cl=isClosed(d,k);let b,t;
+    const r=rec(sid,d,k),cl=isClosed(d,k);let b,t,act='';
     if(cl){n.closed++;const c=closureOf(d,k);b='<span class="st st-none">停</span>';t='停課'+(c&&c.reason?' · '+esc(c.reason):'')}
     else{n.total++;
       if(r&&r.status==='present'){n.present++;b='<span class="st st-present">到</span>';t='到'}
-      else if(r){n.absent++;b='<span class="st st-leave">缺</span>';t='沒來 · '+absInfo(r)}
+      else if(r){n.absent++;b='<span class="st st-leave">缺</span>';t='沒來 · '+absInfo(r);
+        if(!S.makeups.some(m=>m.absId===r.id&&mkStatus(m)!=='failed')&&pendingAbs(sid).some(x=>x.id===r.id))act=`<button class="btn sm primary" onclick="App.mkToday('${sid}','${r.id}')">${UI.date===td?'今天':md(UI.date)}補課</button>`}
       else if(d<td){n.miss++;b='<span class="st st-miss">?</span>';t='<span style="color:var(--seal)">沒有點名</span>'}
       else{b='<span class="st st-none">·</span>';t=d===td?'今天':'還沒上'}}
-    rows.push(`<div class="li${cl||(!r&&d>=td)?' dim':''}">${b}<div class="main"><div class="t num" style="font-weight:500">${md(d)}（${WD[wd(d)]}） <span class="muted">${sl.start}</span></div><div class="s">第 ${wk(d)} 週 · ${t}</div></div>${!r&&!cl&&d<td?`<button class="btn sm primary" onclick="App.close();App.gotoRoll('${d}','${k}')">去點名</button>`:''}</div>`)}
+    rows.push(`<div class="li${cl||(!r&&d>=td)?' dim':''}">${b}<div class="main"><div class="t num" style="font-weight:500">${md(d)}（${WD[wd(d)]}） <span class="muted">${sl.start}</span></div><div class="s">第 ${wk(d)} 週 · ${t}</div></div>${act}${!r&&!cl&&d<td?`<button class="btn sm primary" onclick="App.close();App.gotoRoll('${d}','${k}')">去點名</button>`:''}</div>`)}
   const ex=S.records.filter(r=>r.sid===sid&&r.date>=T.start&&r.date<=end&&!isRegular(s,r)).sort((a,b)=>a.date.localeCompare(b.date));
   const exRows=ex.map(r=>{const m=r.mk&&S.makeups.find(x=>x.id===r.mk),ab=m&&m.absId&&S.records.find(x=>x.id===m.absId);
     const what=ab?(ab.date>r.date?'提前上 '+md(ab.date)+' 的課':'補 '+md(ab.date)+' 的課'):'加課';
@@ -819,7 +820,7 @@ function stuForm(id){
   const s=id?stu(id):{name:'',plan:'term',phone:'',note:'',active:true};
   sheet(`<h2>${id?'編輯學生':'新增學生'}</h2><div class="stack">
   <label class="f">姓名<input id="sf-name" value="${esc(s.name)}" placeholder="例如：王小明"></label>
-  ${id?'':`<div class="grid2"><label class="f">每週上課時段<select id="sf-slot">${slotOptions()}</select></label><label class="f">開始上課<input type="date" id="sf-from" value="${today()}"></label></div>`}
+  ${id?'':`<div class="grid2"><label class="f">每週上課時段<select id="sf-slot" onchange="App.sfSlot()">${slotOptions()}</select></label><label class="f">開始上課<input type="date" id="sf-from" value="${today()}"></label></div>`}
   <label class="f">班級類別<select id="sf-level" onchange="App.sfLv()">${S.levels.map(l=>`<option value="${l.id}" ${l.id===s.level||(!s.level&&UI.lv===l.id)?'selected':''}>${esc(l.name)}</option>`).join('')}<option value="" ${s.level&&level(s.level)?'':(id?'selected':'')}>未分類</option></select></label>
   <label class="f">收費方式<select id="sf-plan"><option value="term" ${s.plan==='term'?'selected':''}>整期制</option><option value="points" ${s.plan==='points'?'selected':''}>點數制</option></select></label>
   <label class="f">聯絡電話<input id="sf-phone" type="tel" value="${esc(s.phone)}"></label>
@@ -827,6 +828,7 @@ function stuForm(id){
   ${id?`<button class="btn block" onclick="App.slotForm('${id}')">調整上課時段</button><label class="check"><input type="checkbox" id="sf-active" ${s.active?'checked':''}> 在學中（取消即停用，不出現在點名表）</label>`:''}
   <button class="btn primary block" onclick="App.saveStu('${id||''}')">儲存</button>
   ${id?`<button class="btn danger block" onclick="App.askDelStu('${id}')">刪除學生與所有紀錄</button>`:''}</div>`);
+  if(!id)App.sfLv();
 }
 function slotForm(id){
   const s=stu(id),hs=(s.slotHist||[]).slice().sort((a,b)=>b.from.localeCompare(a.from));
@@ -2250,7 +2252,10 @@ const App=window.App={
   creditAbs(rid){const r=S.records.find(x=>x.id===rid),T=termsSorted().find(t=>t.start>today())||(termAt(today())&&nextTerm(termAt(today())));
     if(!T){toast('請先到設定新增下一期');return}
     confirmSheet(`把 ${esc(stu(r.sid).name)} ${mdwk(r.date)} 沒來的課，折抵「${esc(T.name)}」的學費？下期需繳的堂數會少 1 堂。${S.purchases.some(p=>p.sid===r.sid&&p.termId===T.id)?'<br><b>這期的繳費單已經開了，請手動修改金額。</b>':''}`,'折抵學費',()=>{S.makeups.push({id:uid(),sid:r.sid,absId:rid,type:'credit',termId:T.id,date:T.start,slotId:null});save();render();toast('已折抵下期學費')},false)},
-  sfLv(){const l=$('#sf-level').value,sel=$('#sf-slot');if(!sel)return;const x=slotsSorted().find(x=>x.level===l);if(x)sel.value=x.id},
+  // 新增學生：還沒自己選過時段，換類別時才幫忙帶第一個時段；已經選過時段就不動
+  sfLv(){const l=$('#sf-level').value,sel=$('#sf-slot');if(!sel||sel.dataset.picked)return;const x=slotsSorted().find(x=>x.level===l);if(x)sel.value=x.id},
+  // 選了時段：記住是自己選的，並把類別帶成這個時段的類別
+  sfSlot(){const sel=$('#sf-slot'),lv=$('#sf-level');if(!sel)return;sel.dataset.picked='1';const x=slot(sel.value);if(x&&lv&&[...lv.options].some(o=>o.value===(x.level||'')))lv.value=x.level||''},
   sv(v){UI.sv=v;render()},
   fix38(){const L=fix38List();if(!L.length){render();return}const td=today();
     sheet(`<h2>補回 38 期繳費紀錄</h2>
@@ -2276,6 +2281,23 @@ const App=window.App={
   lvDel(id){const n=S.students.filter(s=>s.level===id).length;
     confirmSheet(`刪除類別「${esc(level(id).name)}」？${n?`${n} 位學生會變成未分類。`:''}`,'刪除',()=>{S.levels=S.levels.filter(l=>l.id!==id);S.students.forEach(s=>{if(s.level===id)s.level=''});if(UI.lv===id)UI.lv='all';save();render()})},
   gotoRoll(d,k){UI.date=d;UI.key=k;UI.tab='roll';render()},
+  // 從學生這期的出缺席，把某一堂待補直接排進當天的點名名單（跟臨時補課一樣，按確認點名才存檔）
+  mkToday(sid,absId){const D=UI.date,s=stu(sid);
+    const xs=daySlots(D).filter(x=>!isClosed(D,x.id)&&!rosterOf(D,x.id).some(o=>o.s.id===sid));
+    if(!xs.length){toast(`${md(D)} 沒有其他可以補課的時段`);return}
+    if(xs.length===1){App.mkTodayDo(sid,absId,xs[0].id);return}
+    const ab=S.records.find(r=>r.id===absId);
+    sheet(`<h2>補 ${ab?md(ab.date):''} 的課</h2><p class="muted">${esc(s.name)} 要在 ${mdwk(D)} 哪個時段補課？</p>
+    <div class="card" style="margin-top:8px">${xs.map(x=>`<button class="li" onclick="App.mkTodayDo('${sid}','${absId}','${x.id}')"><div class="main"><div class="t num">${x.start}–${x.end}</div><div class="s">${esc((level(x.level)||{name:x.name||'不分類別'}).name)} · ${rosterOf(D,x.id).length} 人</div></div><i class="muted">選這堂 ›</i></button>`).join('')}</div>`)},
+  mkTodayDo(sid,absId,k){const D=UI.date,sk=sessId(D,k);
+    if(Object.values(UI.walkins).flat().some(m=>m.absId===absId)){toast('這堂已經排進點名名單了');return}
+    const m={id:uid(),sid,absId,date:D,slotId:k};
+    (UI.walkins[sk]=UI.walkins[sk]||[]).push(m);
+    draftOf(D,k)['m:'+m.id]='present';
+    if(S.confirmed[sk])UI.editing[sk]=true;
+    UI.key=k;UI.tab='roll';closeSheet();render();
+    const ab=S.records.find(r=>r.id===absId);
+    toast(`${stu(sid).name} 補 ${ab?md(ab.date):''} 的課，已加入 ${slot(k).start} 的名單，按確認點名存檔`)},
   shift(n){UI.date=addDays(UI.date,n);UI.key=null;render()},
   setDate(v){if(v){UI.date=v;UI.key=null;render()}},
   session(k){UI.key=k;render()},
